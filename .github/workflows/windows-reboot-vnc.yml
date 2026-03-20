@@ -1,0 +1,83 @@
+name: Windows VNC with Reboot (watch boot logo)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: Enable RDP
+        run: |
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+
+      - name: Set password for runneradmin
+        run: |
+          Set-LocalUser -Name "runneradmin" -Password (ConvertTo-SecureString -AsPlainText "P@ssw0rd123!" -Force)
+
+      - name: Install TightVNC
+        run: |
+          Invoke-WebRequest -Uri "https://www.tightvnc.com/download/2.8.81/tightvnc-2.8.81-gpl-setup-64bit.msi" -OutFile tightvnc.msi
+          msiexec /i tightvnc.msi /quiet /norestart ADDLOCAL=Server
+          Start-Sleep -Seconds 5
+          & "C:\Program Files\TightVNC\tvnserver.exe" -controlservice -setpasswd "P@ssw0rd123!"
+          & "C:\Program Files\TightVNC\tvnserver.exe" -controlservice -start
+
+      - name: Download noVNC and websockify
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/novnc/noVNC/archive/refs/tags/v1.5.0.zip" -OutFile novnc.zip
+          Expand-Archive novnc.zip -DestinationPath .
+          Move-Item noVNC-1.5.0 noVNC
+          Invoke-WebRequest -Uri "https://github.com/novnc/websockify/archive/refs/tags/v0.12.0.zip" -OutFile websockify.zip
+          Expand-Archive websockify.zip -DestinationPath .
+          Move-Item websockify-0.12.0 websockify
+
+      - name: Reboot Windows
+        run: |
+          Write-Host "Restarting Windows in 10 seconds..."
+          Start-Sleep 10
+          Restart-Computer -Force
+
+      - name: Wait for reboot and setup VNC tunnel
+        run: |
+          Write-Host "Waiting for system to come back (60s)..."
+          Start-Sleep 60
+          # Перезапускаем VNC-сервис (на всякий случай)
+          & "C:\Program Files\TightVNC\tvnserver.exe" -controlservice -stop
+          Start-Sleep 2
+          & "C:\Program Files\TightVNC\tvnserver.exe" -controlservice -start
+
+          # Находим Python
+          $python = Get-Command python3 -ErrorAction SilentlyContinue
+          if (-not $python) { $python = Get-Command python -ErrorAction SilentlyContinue }
+
+          # Запускаем websockify
+          Start-Process -NoNewWindow -FilePath $python.Source -ArgumentList ".\websockify\websockify.py", "--web=.\noVNC", "6080", "localhost:5900"
+          Start-Sleep -Seconds 5
+
+          # Скачиваем bore и запускаем туннель
+          Invoke-WebRequest -Uri "https://github.com/ekzhang/bore/releases/download/v0.5.0/bore-v0.5.0-x86_64-pc-windows-msvc.zip" -OutFile bore.zip
+          Expand-Archive bore.zip -DestinationPath .
+          $boreProc = Start-Process -NoNewWindow -FilePath ".\bore.exe" -ArgumentList "local 6080 --to bore.pub" -PassThru -RedirectStandardOutput "bore.log" -RedirectStandardError "bore.log"
+
+          # Ждём появления адреса
+          Start-Sleep -Seconds 15
+          $content = Get-Content "bore.log" -Raw
+          if ($content -match 'Listening at (\S+)') {
+            $url = $matches[1]
+            Write-Host "========================================="
+            Write-Host "✅ WINDOWS IS READY!"
+            Write-Host "Open in browser: http://$url/vnc.html"
+            Write-Host "VNC Password: P@ssw0rd123!"
+            Write-Host ""
+            Write-Host "You are now watching the Windows desktop."
+            Write-Host "========================================="
+          } else {
+            Write-Host "⚠️ Bore address not found. Check bore.log manually."
+          }
+
+          # Держим процесс активным
+          Wait-Process -Id $boreProc.Id
