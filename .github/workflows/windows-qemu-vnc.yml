@@ -1,0 +1,76 @@
+name: Windows in QEMU (watch full boot)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  qemu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: Install QEMU and dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y qemu-system-x86 qemu-utils novnc websockify
+
+      - name: Create virtual disk (20GB)
+        run: |
+          qemu-img create -f qcow2 windows.qcow2 20G
+
+      - name: Download Windows 7 ISO (example)
+        run: |
+          # Это пример ISO (Windows 7 SP1, 32-bit). Можно заменить на любую другую ссылку.
+          wget -O win7.iso "https://archive.org/download/Win7ProSP1x64/Win7_Pro_SP1_English_x64.iso"
+          # Если ссылка недоступна, можно использовать другую из списка ниже
+
+      - name: Start QEMU with VNC
+        run: |
+          # Запускаем QEMU в фоне с VNC на порту 5900
+          qemu-system-x86_64 \
+            -m 4G \
+            -smp 2 \
+            -drive file=windows.qcow2,format=qcow2 \
+            -cdrom win7.iso \
+            -vnc :0 \
+            -netdev user,id=net0 \
+            -device e1000,netdev=net0 \
+            -boot d \
+            -accel kvm \
+            -cpu host &
+
+          # Даём время на запуск
+          sleep 10
+
+          # Запускаем websockify для трансляции VNC в браузер
+          websockify --web=/usr/share/novnc 6080 localhost:5900 &
+
+          sleep 5
+
+      - name: Install bore and create public tunnel
+        run: |
+          wget -O bore https://github.com/ekzhang/bore/releases/download/v0.5.0/bore-v0.5.0-x86_64-unknown-linux-musl.tar.gz
+          tar -xzf bore
+          chmod +x bore
+          ./bore local 6080 --to bore.pub > bore.log 2>&1 &
+
+          sleep 10
+          if grep -q 'Listening at' bore.log; then
+            URL=$(grep 'Listening at' bore.log | awk '{print $3}')
+            echo "========================================="
+            echo "✅ Windows QEMU ready!"
+            echo "Open in browser: http://$URL/vnc.html"
+            echo ""
+            echo "You will see the Windows installation screen."
+            echo "Use mouse/keyboard in the browser window."
+            echo "========================================="
+          else
+            echo "⚠️ Bore address not found. Check bore.log"
+          fi
+
+      - name: Keep alive
+        run: |
+          while true; do
+            sleep 60
+            echo "✓ Session alive"
+          done
