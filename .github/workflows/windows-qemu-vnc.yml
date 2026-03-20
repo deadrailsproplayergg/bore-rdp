@@ -1,4 +1,4 @@
-name: Windows 7 Install (QEMU + bore)
+name: Windows 10 32-bit Install (QEMU + bore)
 
 on:
   workflow_dispatch:
@@ -14,20 +14,21 @@ jobs:
           sudo apt update
           sudo apt install -y qemu-system-x86 qemu-utils novnc websockify wget
 
-      - name: Create virtual disk (20GB)
-        run: qemu-img create -f qcow2 windows.qcow2 20G
+      - name: Create virtual disk (40GB)
+        run: qemu-img create -f qcow2 windows.qcow2 40G
 
-      - name: Download Windows 7 SP1 ISO (Russian)
+      - name: Download Windows 10 ISO
         run: |
-          wget -O win7.iso "https://archive.org/download/Win7ProSP1x64/Win7_Pro_SP1_English_x64.iso"
+          wget --user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" \
+               -O win10.iso "https://archive.org/download/windows-10-1507-home-and-pro/Win10_Russian_x32.iso"
 
       - name: Start QEMU with VNC
         run: |
           qemu-system-x86_64 \
-            -m 4G \
+            -m 6G \
             -smp 2 \
             -drive file=windows.qcow2,format=qcow2 \
-            -cdrom win7.iso \
+            -cdrom win10.iso \
             -vnc :0 \
             -netdev user,id=net0 \
             -device e1000,netdev=net0 \
@@ -49,9 +50,7 @@ jobs:
           ./bore local 6080 --to bore.pub > bore.log 2>&1 &
           sleep 15
           URL=$(grep 'Listening at' bore.log | awk '{print $3}')
-          echo "========================================="
           echo "Open in browser: http://$URL/vnc.html"
-          echo "========================================="
 
       - name: Keep alive
         run: while true; do sleep 60; done
