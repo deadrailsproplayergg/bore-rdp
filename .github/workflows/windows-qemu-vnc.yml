@@ -1,4 +1,4 @@
-name: Windows in QEMU (watch full boot)
+name: Windows 10 (QEMU) with big disk
 
 on:
   workflow_dispatch:
@@ -12,39 +12,35 @@ jobs:
       - name: Install QEMU and dependencies
         run: |
           sudo apt update
-          sudo apt install -y qemu-system-x86 qemu-utils novnc websockify
+          sudo apt install -y qemu-system-x86 qemu-utils novnc websockify wget
 
-      - name: Create virtual disk (20GB)
+      - name: Create virtual disk (40GB)
         run: |
-          qemu-img create -f qcow2 windows.qcow2 20G
+          qemu-img create -f qcow2 windows.qcow2 40G
 
-      - name: Download Windows 7 ISO (example)
+      - name: Download Windows 10 ISO (Russian 32-bit)
         run: |
-          # Это пример ISO (Windows 7 SP1, 32-bit). Можно заменить на любую другую ссылку.
-          wget -O win7.iso "https://archive.org/download/Win7ProSP1x64/Win7_Pro_SP1_English_x64.iso"
-          # Если ссылка недоступна, можно использовать другую из списка ниже
+          wget --user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" \
+               -O win10.iso "https://archive.org/download/win-10-22-h-2-russian-x-32/Win10_22H2_Russian_x32.iso"
 
       - name: Start QEMU with VNC
         run: |
-          # Запускаем QEMU в фоне с VNC на порту 5900
           qemu-system-x86_64 \
-            -m 4G \
+            -m 6G \
             -smp 2 \
             -drive file=windows.qcow2,format=qcow2 \
-            -cdrom win7.iso \
+            -cdrom win10.iso \
             -vnc :0 \
             -netdev user,id=net0 \
             -device e1000,netdev=net0 \
             -boot d \
-            -accel kvm \
-            -cpu host &
-
-          # Даём время на запуск
+            -cpu qemu64 \
+            -machine q35 \
+            -usb -device usb-tablet \
+            -rtc base=localtime \
+            -vga vmware &
           sleep 10
-
-          # Запускаем websockify для трансляции VNC в браузер
           websockify --web=/usr/share/novnc 6080 localhost:5900 &
-
           sleep 5
 
       - name: Install bore and create public tunnel
@@ -53,16 +49,14 @@ jobs:
           tar -xzf bore
           chmod +x bore
           ./bore local 6080 --to bore.pub > bore.log 2>&1 &
-
-          sleep 10
+          sleep 15
           if grep -q 'Listening at' bore.log; then
             URL=$(grep 'Listening at' bore.log | awk '{print $3}')
             echo "========================================="
-            echo "✅ Windows QEMU ready!"
+            echo "✅ Windows 10 QEMU ready!"
             echo "Open in browser: http://$URL/vnc.html"
             echo ""
-            echo "You will see the Windows installation screen."
-            echo "Use mouse/keyboard in the browser window."
+            echo "You can now install Windows 10 (Russian x32)."
             echo "========================================="
           else
             echo "⚠️ Bore address not found. Check bore.log"
